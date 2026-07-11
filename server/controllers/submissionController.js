@@ -83,8 +83,11 @@ const getAllSubmissions = async (req, res) => {
 const reviewSubmission = async (req, res) => {
   const { reviewStatus } = req.body;
 
+  if (!['Approved', 'Rejected'].includes(reviewStatus)) {
+    return res.status(400).json({ message: 'reviewStatus must be Approved or Rejected' });
+  }
+
   try {
-    // — any string is accepted and stored
     const submission = await Submission.findByIdAndUpdate(
       req.params.id,
       { reviewStatus },
@@ -96,8 +99,15 @@ const reviewSubmission = async (req, res) => {
     if (!submission) {
       return res.status(404).json({ message: 'Submission not found' });
     }
-    // — task stays 'Submitted' even after the submission is Approved/Rejected
-    // Proper flow: also update Task.status to 'Approved'/'Rejected'
+
+    // Keep the parent Task's status in sync with the review outcome.
+    // Approved -> task is done (Completed).
+    // Rejected -> task reflects rejection so the talent knows to act.
+    if (submission.taskId) {
+      const taskStatus = reviewStatus === 'Approved' ? 'Completed' : 'Rejected';
+      await Task.findByIdAndUpdate(submission.taskId._id, { status: taskStatus });
+      submission.taskId.status = taskStatus;
+    }
 
     res.json(submission);
   } catch (error) {

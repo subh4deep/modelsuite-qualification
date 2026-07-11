@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import { deleteTask } from '../../api/tasks';
 
 /* ── SVG Action Icons ── */
@@ -10,6 +11,18 @@ const IconEdit = () => (
 const IconDelete = () => (
   <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 6h14M8 6V4a1 1 0 011-1h2a1 1 0 011 1v2M17 6l-1 12a2 2 0 01-2 2H6a2 2 0 01-2-2L3 6M9 10v5M11 10v5"/>
+  </svg>
+);
+
+const IconSort = ({ direction }) => (
+  <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2"
+    strokeLinecap="round" strokeLinejoin="round"
+    style={{ marginLeft: '4px', flexShrink: 0, opacity: direction ? 1 : 0.35 }}>
+    {direction === 'desc'
+      ? <path d="M5 8l5 5 5-5"/>
+      : direction === 'asc'
+        ? <path d="M5 12l5-5 5 5"/>
+        : <path d="M5 8l5 5 5-5"/>}
   </svg>
 );
 
@@ -41,7 +54,50 @@ const STATUS_CLASS = {
   Rejected:  'status-badge-Rejected',
 };
 
+/* ── Sortable column definitions ──
+   `accessor` extracts a comparable primitive value from a task row. */
+const COLUMNS = [
+  { key: 'title',      label: 'Title',       accessor: (t) => (t.title || '').toLowerCase() },
+  { key: 'status',     label: 'Status',      accessor: (t) => (t.status || '') },
+  { key: 'assignedTo', label: 'Assigned To', accessor: (t) => (t.assignedTo?.name || '').toLowerCase() },
+  { key: 'dueDate',    label: 'Due Date',    accessor: (t) => (t.dueDate ? new Date(t.dueDate).getTime() : null) },
+  { key: 'createdAt',  label: 'Created',     accessor: (t) => (t.createdAt ? new Date(t.createdAt).getTime() : null) },
+];
+
+const compareValues = (a, b) => {
+  const aNil = a === null || a === undefined || a === '';
+  const bNil = b === null || b === undefined || b === '';
+  if (aNil && bNil) return 0;
+  if (aNil) return 1;  // empty values sort to the end regardless of direction
+  if (bNil) return -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b));
+};
+
 const TasksTable = ({ tasks, onEdit, onRefresh }) => {
+  const [sortKey, setSortKey] = useState(null);
+  const [sortDir, setSortDir] = useState('asc'); // 'asc' | 'desc'
+
+  const handleSort = (key) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
+  const sortedTasks = useMemo(() => {
+    if (!sortKey) return tasks;
+    const column = COLUMNS.find((c) => c.key === sortKey);
+    if (!column) return tasks;
+
+    const sorted = [...tasks].sort((a, b) => {
+      const result = compareValues(column.accessor(a), column.accessor(b));
+      return sortDir === 'asc' ? result : -result;
+    });
+    return sorted;
+  }, [tasks, sortKey, sortDir]);
 
   const handleDelete = async (id) => {
     try {
@@ -66,20 +122,31 @@ const TasksTable = ({ tasks, onEdit, onRefresh }) => {
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse" style={{ fontSize: '13.5px' }}>
+    <div style={{ width: '100%', minWidth: 0, overflowX: 'auto' }}>
+      <table className="border-collapse" style={{ fontSize: '13.5px', width: '100%', minWidth: '760px' }}>
         <thead>
           <tr>
-            <th className="table-th">Title</th>
-            <th className="table-th">Status</th>
-            <th className="table-th">Assigned To</th>
-            <th className="table-th">Due Date</th>
-            <th className="table-th">Created</th>
+            {COLUMNS.map((col) => (
+              <th
+                key={col.key}
+                className="table-th"
+                onClick={() => handleSort(col.key)}
+                role="button"
+                tabIndex={0}
+                aria-sort={sortKey === col.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSort(col.key); } }}
+                style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  {col.label}
+                  <IconSort direction={sortKey === col.key ? sortDir : null} />
+                </span>
+              </th>
+            ))}
             <th className="table-th">Actions</th>
           </tr>
         </thead>
         <tbody>
-          {tasks.map((task, i) => (
+          {sortedTasks.map((task, i) => (
             <tr key={task._id}
               className="table-row table-row-animate"
               style={{ animationDelay: `${i * 0.05}s` }}>
